@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { FieldValue } from 'firebase-admin/firestore';
 import { createPost, updatePost, deletePost, findProjectById, findPostById } from '@/lib/data.server';
 import { getAuthenticatedUser } from '@/lib/session.server';
 import { createAndDispatchEvent } from '@/lib/events.server';
@@ -154,6 +155,36 @@ export async function deletePostAction(postId: string) {
         return { success: true, wasDraft: post.status === 'draft' };
     } catch (error: any) {
         return { error: error.message };
+    }
+}
+
+export async function togglePinPostAction(postId: string): Promise<{ success: boolean; pinned?: boolean; error?: string }> {
+    const user = await getAuthenticatedUser();
+    if (!user) return { success: false, error: 'Not authenticated' };
+
+    const post = await findPostById(postId);
+    if (!post) return { success: false, error: 'Post not found' };
+
+    const project = await findProjectById(post.projectId, user);
+    if (!project) return { success: false, error: 'Project not found' };
+
+    const isLead =
+        project.team.some(m => m.userId === user.id && m.role === 'lead') ||
+        project.owner?.id === user.id ||
+        user.role === 'admin';
+
+    if (!isLead) return { success: false, error: 'Only project leads can pin updates.' };
+
+    const nowPinned = !post.pinnedAt;
+    try {
+        await updatePost(postId, {
+            pinnedAt: nowPinned ? new Date().toISOString() : (FieldValue.delete() as any),
+            pinnedBy: nowPinned ? user.id : (FieldValue.delete() as any),
+        });
+        revalidatePath(`/projects/${post.projectId}`);
+        return { success: true, pinned: nowPinned };
+    } catch (error: any) {
+        return { success: false, error: error.message };
     }
 }
 

@@ -143,7 +143,7 @@ async function getProjectPageData(projectId: string, inviteToken?: string): Prom
     };
 }
 
-export default async function ProjectPage({ params, searchParams }: { params: { id: string }, searchParams: { inviteToken?: string, tab?: string } }) {
+export default async function ProjectPage({ params, searchParams }: { params: { id: string }, searchParams: { inviteToken?: string, tab?: string, post?: string } }) {
     const cleanId = extractId(params.id);
     const data = await getProjectPageData(cleanId, searchParams.inviteToken);
 
@@ -222,6 +222,7 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
             isQueenEnabled={isQueenEnabled}
             inviteToken={searchParams.inviteToken}
             initialTab={searchParams.tab}
+            initialPostId={searchParams.post}
             parentOptions={deepSerialize(parentOptions)}
             fundingGoals={deepSerialize(fundingGoals)}
             fundingAllocations={deepSerialize(fundingAllocations)}

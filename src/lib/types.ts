@@ -116,6 +116,9 @@ export interface Post {
     deletedBy?: 'author' | 'admin' | 'system';
     // Edit tracking
     editedAt?: string;
+    // Pin support
+    pinnedAt?: string;        // ISO string; set when pinned by a lead
+    pinnedBy?: string;        // userId of who pinned it
 }
 
 // This represents a tag that is associated with a project.

@@ -50,7 +50,6 @@ export function AuthProvider({ serverUser, children }: AuthProviderProps) {
       }
 
       if (firebaseUser) {
-        sessionErrorOccurred.current = false;
         const token = await getIdToken(firebaseUser);
         const sessionResponse = await fetch('/api/auth/session', {
           method: 'POST',
@@ -60,23 +59,24 @@ export function AuthProvider({ serverUser, children }: AuthProviderProps) {
 
         if (sessionResponse.ok) {
           const appUser = await findUserById(firebaseUser.uid);
-          if (appUser) {
-            appUser.emailVerified = firebaseUser.emailVerified;
-          }
-          setCurrentUser(appUser || null);
+          if (appUser) appUser.emailVerified = firebaseUser.emailVerified;
+          setCurrentUser(appUser ?? null);
+          sessionErrorOccurred.current = false;
         } else {
           console.error('Failed to create session, signing out:', await sessionResponse.text());
-          sessionErrorOccurred.current = true;
-          await signOut();
+          if (!sessionErrorOccurred.current) {
+            sessionErrorOccurred.current = true;
+            await signOut();
+          }
         }
       } else {
         setCurrentUser(null);
         if (!sessionErrorOccurred.current) {
-            try {
-              await signInAnonymously(auth);
-            } catch (error) {
-              console.error('Automatic anonymous sign-in failed:', error);
-            }
+          try {
+            await signInAnonymously(auth);
+          } catch (error) {
+            console.error('Automatic anonymous sign-in failed:', error);
+          }
         }
       }
       setLoading(false);

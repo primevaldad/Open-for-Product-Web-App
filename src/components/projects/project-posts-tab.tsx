@@ -10,7 +10,8 @@ import { formatDistanceToNow } from 'date-fns';
 import { UserAvatar } from '@/components/user-avatar';
 import { SteemLogo } from '@/components/steem-logo';
 import { Badge } from '@/components/ui/badge';
-import { ExternalLink, Edit, Trash2, AlertTriangle } from 'lucide-react';
+import { ExternalLink, Edit, Trash2, AlertTriangle, Pin, Link2, ChevronDown, ChevronUp, Check } from 'lucide-react';
+import { useToast } from '@/hooks/use-toast';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CreatePostDialog } from '@/components/projects/create-post-dialog';
@@ -28,6 +29,74 @@ import {
 } from '@/components/ui/alert-dialog';
 import { cn } from '@/lib/utils';
 
+function PostShareControl({ postId, projectId }: { postId: string; projectId: string }) {
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const { toast } = useToast();
+
+  const shareUrl = typeof window !== 'undefined'
+    ? `${window.location.origin}/projects/${projectId}?tab=activity&post=${postId}`
+    : '';
+
+  const handleCopy = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!shareUrl) return;
+    navigator.clipboard.writeText(shareUrl);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+    toast({ title: 'Link copied to clipboard' });
+  };
+
+  const handleToggleExpand = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setIsExpanded(prev => !prev);
+  };
+
+  return (
+    <div className="inline-flex flex-col items-start gap-1.5" onClick={(e) => e.stopPropagation()}>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors py-0.5 px-1.5 rounded hover:bg-muted"
+          title="Copy direct link to this update"
+        >
+          {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Link2 className="h-3 w-3" />}
+          <span>{copied ? 'Copied link' : 'Copy link'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={handleToggleExpand}
+          className="inline-flex items-center justify-center p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+          title={isExpanded ? "Hide direct URL" : "View direct URL"}
+        >
+          {isExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+        </button>
+      </div>
+      {isExpanded && (
+        <div className="flex items-center gap-1.5 bg-background border rounded-md p-1 shadow-sm max-w-xs sm:max-w-sm">
+          <input
+            type="text"
+            readOnly
+            value={shareUrl}
+            onFocus={(e) => e.target.select()}
+            className="text-[11px] bg-transparent text-muted-foreground w-full px-1.5 py-0.5 outline-none font-mono selection:bg-primary/20"
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={handleCopy}
+            className="h-6 px-2 text-[10px] shrink-0"
+          >
+            {copied ? 'Copied' : 'Copy'}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface ProjectPostsTabProps {
   posts: Post[];
   users: User[];
@@ -35,6 +104,7 @@ interface ProjectPostsTabProps {
   project?: HydratedProject;
   onPostSaved?: (savedPost: Post) => void;
   onPostDeleted?: (postId: string, wasDraft: boolean) => void;
+  onTogglePin?: (postId: string) => void;
 }
 
 export function ProjectPostsTab({
@@ -44,6 +114,7 @@ export function ProjectPostsTab({
   project,
   onPostSaved,
   onPostDeleted,
+  onTogglePin,
 }: ProjectPostsTabProps) {
   const userMap = new Map(users.map(u => [u.id, u]));
 
@@ -75,7 +146,13 @@ export function ProjectPostsTab({
     postsCount: posts.length
   });
 
-  const publishedPosts = posts.filter(post => post.status !== 'draft');
+  const publishedPosts = posts
+    .filter(post => post.status !== 'draft')
+    .sort((a, b) => {
+      if (a.pinnedAt && !b.pinnedAt) return -1;
+      if (!a.pinnedAt && b.pinnedAt) return 1;
+      return new Date(b.createdAt as string).getTime() - new Date(a.createdAt as string).getTime();
+    });
 
   // Participants only see their own drafts; leads/admins see all
   const draftPosts = posts.filter(post => {
@@ -166,6 +243,15 @@ export function ProjectPostsTab({
                         Draft
                       </Badge>
                     )}
+                    {post.pinnedAt && !isDraftList && (
+                      <Badge
+                        variant="outline"
+                        className="border-indigo-300 text-indigo-700 bg-indigo-50 dark:border-indigo-700 dark:text-indigo-400 dark:bg-indigo-950/20 text-[10px] font-bold uppercase tracking-wider py-0.5 px-1.5 gap-1"
+                      >
+                        <Pin className="h-2.5 w-2.5" />
+                        Pinned
+                      </Badge>
+                    )}
                     {post.editedAt && !isDraftList && (
                       <span className="text-[10px] text-muted-foreground italic">edited</span>
                     )}
@@ -209,6 +295,22 @@ export function ProjectPostsTab({
                   ) : (
                     <>
                       <div className="flex items-center gap-2">
+                        {/* Pin button — leads/admins */}
+                        {!isDraftList && isLead && onTogglePin && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => onTogglePin(post.id)}
+                            title={post.pinnedAt ? 'Unpin update' : 'Pin update to top'}
+                            className={cn(
+                              'h-8 w-8',
+                              post.pinnedAt ? 'text-indigo-600 dark:text-indigo-400' : 'text-muted-foreground hover:text-foreground'
+                            )}
+                          >
+                            <Pin className={cn('h-4 w-4', post.pinnedAt && 'fill-indigo-600 dark:fill-indigo-400')} />
+                            <span className="sr-only">{post.pinnedAt ? 'Unpin update' : 'Pin update to top'}</span>
+                          </Button>
+                        )}
                         {/* Published-post actions */}
                         {!isDraftList && canEdit(post) && currentUser && project && (
                           <CreatePostDialog
@@ -276,6 +378,11 @@ export function ProjectPostsTab({
                         #{tag}
                       </span>
                     ))}
+                  </div>
+                )}
+                {!isDraftList && (
+                  <div className="mt-4 pt-3 border-t flex items-center justify-between gap-2">
+                    <PostShareControl postId={post.id} projectId={post.projectId} />
                   </div>
                 )}
               </CardContent>

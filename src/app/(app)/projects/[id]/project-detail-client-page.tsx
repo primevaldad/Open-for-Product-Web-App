@@ -39,6 +39,7 @@ import {
     Plus,
     Check,
     ChevronDown,
+    ChevronUp,
     Loader2,
     Search,
     Minus,
@@ -48,6 +49,8 @@ import {
     StarOff,
     FilePenLine,
     ChevronRight,
+    Pin,
+    Link2,
 } from 'lucide-react';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -72,7 +75,7 @@ import {
     removeProjectFromCollectionAction,
     getCollectionsContainingProject,
 } from '@/app/actions/collections';
-import { deletePostAction } from '@/app/actions/post';
+import { deletePostAction, togglePinPostAction } from '@/app/actions/post';
 import {
     subscribeToProjectTasks,
     subscribeToProjectFundingGoals,
@@ -102,6 +105,7 @@ interface ProjectDetailClientPageProps {
     childProjects?: HydratedProject[];
     inviteToken?: string;
     initialTab?: string;
+    initialPostId?: string;
     activities?: Activity[];
     isQueenEnabled?: boolean;
     parentOptions?: Array<{ id: string; title: string; type: 'project' | 'collection' | 'platform' }>;
@@ -113,6 +117,78 @@ interface ProjectDetailClientPageProps {
 type CurationTarget =
     | { type: 'collection'; id: string; name: string; description?: string; ownerId: string }
     | { type: 'project'; id: string; name: string; description?: string; ownerId: string };
+
+// ---------------------------------------------------------------------------
+// Post share link control helper
+// ---------------------------------------------------------------------------
+
+function PostShareControl({ postId, className }: { postId: string; className?: string }) {
+    const [isExpanded, setIsExpanded] = useState(false);
+    const [copied, setCopied] = useState(false);
+    const { toast } = useToast();
+
+    const shareUrl = typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}?tab=activity&post=${postId}`
+        : '';
+
+    const handleCopy = (e: React.MouseEvent) => {
+        e.stopPropagation();
+        if (!shareUrl) return;
+        navigator.clipboard.writeText(shareUrl);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+        toast({ title: 'Link copied to clipboard' });
+    };
+
+    const handleToggleExpand = (e: React.MouseEvent) => {
+        e.stopPropagation();
+        setIsExpanded(prev => !prev);
+    };
+
+    return (
+        <div className={cn("inline-flex flex-col items-start gap-1.5", className)} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-1">
+                <button
+                    type="button"
+                    onClick={handleCopy}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors py-0.5 px-1.5 rounded hover:bg-muted"
+                    title="Copy direct link to this update"
+                >
+                    {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Link2 className="h-3 w-3" />}
+                    <span>{copied ? 'Copied link' : 'Copy link'}</span>
+                </button>
+                <button
+                    type="button"
+                    onClick={handleToggleExpand}
+                    className="inline-flex items-center justify-center p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                    title={isExpanded ? "Hide direct URL" : "View direct URL"}
+                >
+                    {isExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                </button>
+            </div>
+            {isExpanded && (
+                <div className="flex items-center gap-1.5 bg-background border rounded-md p-1 shadow-sm max-w-xs sm:max-w-sm">
+                    <input
+                        type="text"
+                        readOnly
+                        value={shareUrl}
+                        onFocus={(e) => e.target.select()}
+                        className="text-[11px] bg-transparent text-muted-foreground w-full px-1.5 py-0.5 outline-none font-mono selection:bg-primary/20"
+                    />
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={handleCopy}
+                        className="h-6 px-2 text-[10px] shrink-0"
+                    >
+                        {copied ? 'Copied' : 'Copy'}
+                    </Button>
+                </div>
+            )}
+        </div>
+    );
+}
 
 // ---------------------------------------------------------------------------
 // Accordion helper
@@ -519,6 +595,7 @@ export default function ProjectDetailClientPage({
     childProjects: initialChildProjects = [],
     inviteToken,
     initialTab,
+    initialPostId,
     activities,
     isQueenEnabled,
     parentOptions,
@@ -568,7 +645,10 @@ export default function ProjectDetailClientPage({
     const [learningPaths] = useState(initialLearningPaths);
     const [users, setUsers] = useState(allUsers);
     const [childProjects] = useState(initialChildProjects);
-    const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+    const [selectedPost, setSelectedPost] = useState<Post | null>(() => {
+        if (!initialPostId) return null;
+        return initialPosts.find(p => p.id === initialPostId) ?? null;
+    });
 
     const usersRef = useRef<User[]>(users);
     useEffect(() => { usersRef.current = users; }, [users]);
@@ -644,6 +724,7 @@ export default function ProjectDetailClientPage({
     );
 
     const isOwner = !!currentUser && currentUser.id === project.owner?.id;
+    const isLeadUser = !!(isLead || isOwner || currentUser?.role === 'admin');
     const showLeadDashboard = isLead || isOwner;
     const isGuest = !currentUser || currentUser.role === 'guest';
     const hasReadAccess = !isGuest || !!inviteToken;
@@ -721,6 +802,7 @@ export default function ProjectDetailClientPage({
     }, [tabAliases]);
 
     const [activeSection, setActiveSection] = useState<Section>(() => {
+        if (initialPostId && !initialTab) return 'activity';
         if (!initialTab) return 'overview';
         return resolveSection(initialTab);
     });
@@ -741,15 +823,52 @@ export default function ProjectDetailClientPage({
         window.history.pushState({ ...window.history.state, as: newUrl, url: newUrl }, '', newUrl);
     };
 
+    const handleOpenPost = useCallback((post: Post) => {
+        setSelectedPost(post);
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', 'activity');
+        url.searchParams.set('post', post.id);
+        window.history.pushState({}, '', url.toString());
+    }, []);
+
+    const handleClosePostOverlay = useCallback(() => {
+        setSelectedPost(null);
+        if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            if (url.searchParams.has('post')) {
+                url.searchParams.delete('post');
+                window.history.pushState({}, '', url.toString());
+            }
+        }
+    }, []);
+
     useEffect(() => {
         const handlePopState = () => {
             const params = new URLSearchParams(window.location.search);
-            const rawTab = params.get('tab') || 'overview';
+            const rawTab = params.get('tab') || (params.get('post') ? 'activity' : 'overview');
             setActiveSection(resolveSection(rawTab));
+            const postId = params.get('post');
+            if (postId) {
+                const target = posts.find(p => p.id === postId);
+                if (target) setSelectedPost(target);
+            } else {
+                setSelectedPost(null);
+            }
         };
+
+        const params = new URLSearchParams(window.location.search);
+        const postId = params.get('post');
+        if (postId) {
+            const target = posts.find(p => p.id === postId);
+            if (target) {
+                setSelectedPost(target);
+                setActiveSection('activity');
+            }
+        }
+
         window.addEventListener('popstate', handlePopState);
         return () => window.removeEventListener('popstate', handlePopState);
-    }, [resolveSection]);
+    }, [resolveSection, posts]);
 
     // ---------------------------------------------------------------------------
     // Action handlers
@@ -980,6 +1099,30 @@ export default function ProjectDetailClientPage({
         });
     };
 
+    const handleTogglePin = useCallback(async (postId: string) => {
+        const result = await togglePinPostAction(postId);
+        if (result.error) {
+            toast({ title: 'Error', description: result.error, variant: 'destructive' });
+        } else {
+            setPosts(prev => prev.map(p => {
+                if (p.id === postId) {
+                    return {
+                        ...p,
+                        pinnedAt: result.pinned ? new Date().toISOString() : undefined,
+                        pinnedBy: result.pinned ? currentUser?.id : undefined,
+                    };
+                }
+                return p;
+            }));
+            setSelectedPost(prev => prev && prev.id === postId ? {
+                ...prev,
+                pinnedAt: result.pinned ? new Date().toISOString() : undefined,
+                pinnedBy: result.pinned ? currentUser?.id : undefined,
+            } : prev);
+            toast({ title: result.pinned ? 'Update pinned to top' : 'Update unpinned' });
+        }
+    }, [toast, currentUser]);
+
     const handleDeletePost = async (postId: string, wasDraft: boolean) => {
         if (wasDraft) {
             setPosts(prev => prev.filter(p => p.id !== postId));
@@ -1013,8 +1156,24 @@ export default function ProjectDetailClientPage({
 
     const fallbackImage = getDeterministicPlaceholder(project.id);
     const leadCount = project.team.filter(m => m?.role === 'lead').length;
-    const publishedPosts = posts.filter(p => p.status !== 'draft');
-    const draftPosts = posts.filter(p => p.status === 'draft');
+    const publishedPosts = useMemo(() =>
+        posts
+            .filter(p => p.status !== 'draft' && !p.deletedAt)
+            .sort((a, b) => {
+                if (a.pinnedAt && !b.pinnedAt) return -1;
+                if (!a.pinnedAt && b.pinnedAt) return 1;
+                return new Date(b.createdAt as string).getTime() - new Date(a.createdAt as string).getTime();
+            }),
+        [posts]
+    );
+    const draftPosts = useMemo(() =>
+        posts.filter(p => p.status === 'draft'),
+        [posts]
+    );
+    const latestOrPinnedPost = useMemo(() =>
+        publishedPosts.find(p => p.pinnedAt) ?? publishedPosts[0] ?? null,
+        [publishedPosts]
+    );
 
     // ---------------------------------------------------------------------------
     // Invite banner
@@ -1281,6 +1440,71 @@ export default function ProjectDetailClientPage({
                         <div className={!hasReadAccess ? 'relative' : ''}>
                             <div className={!hasReadAccess ? 'blur-md pointer-events-none select-none space-y-4' : 'space-y-4'}>
 
+                                {/* Latest / Pinned Update preview */}
+                                {latestOrPinnedPost && (
+                                    <div className="rounded-xl border bg-muted/30 p-4 space-y-2">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                <span className="text-[10px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                                                    {latestOrPinnedPost.pinnedAt ? '📌 Pinned Update' : 'Latest Update'}
+                                                </span>
+                                                {latestOrPinnedPost.pinnedAt && (
+                                                    <Badge variant="outline" className="border-indigo-300 text-indigo-700 bg-indigo-50 dark:border-indigo-700 dark:text-indigo-400 dark:bg-indigo-950/20 text-[9px] font-bold uppercase tracking-wider py-0 px-1 gap-1">
+                                                        <Pin className="h-2.5 w-2.5" /> Pinned
+                                                    </Badge>
+                                                )}
+                                            </div>
+                                            <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                                                <span>{new Date(latestOrPinnedPost.createdAt as string).toLocaleDateString()}</span>
+                                                {isLeadUser && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            handleTogglePin(latestOrPinnedPost.id);
+                                                        }}
+                                                        title={latestOrPinnedPost.pinnedAt ? "Unpin update" : "Pin update to top"}
+                                                        className={cn(
+                                                            "p-1 rounded hover:bg-muted transition-colors ml-1",
+                                                            latestOrPinnedPost.pinnedAt ? "text-indigo-600 dark:text-indigo-400" : "text-muted-foreground hover:text-foreground"
+                                                        )}
+                                                    >
+                                                        <Pin className={cn("h-3.5 w-3.5", latestOrPinnedPost.pinnedAt && "fill-indigo-600 dark:fill-indigo-400")} />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                        <h3
+                                            className="font-bold text-sm cursor-pointer hover:text-primary transition-colors"
+                                            onClick={() => handleOpenPost(latestOrPinnedPost)}
+                                        >
+                                            {latestOrPinnedPost.title}
+                                        </h3>
+                                        <p className="text-xs text-muted-foreground line-clamp-3">
+                                            {latestOrPinnedPost.content}
+                                        </p>
+                                        <div className="flex items-center justify-between gap-4 pt-1 flex-wrap">
+                                            <div className="flex items-center gap-4">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleOpenPost(latestOrPinnedPost)}
+                                                    className="text-[11px] font-semibold text-primary hover:underline"
+                                                >
+                                                    Read full update →
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleSectionChange('activity')}
+                                                    className="text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+                                                >
+                                                    Read other updates →
+                                                </button>
+                                            </div>
+                                            <PostShareControl postId={latestOrPinnedPost.id} />
+                                        </div>
+                                    </div>
+                                )}
+
                                 <Accordion
                                     title="Description"
                                     defaultOpen={true}
@@ -1364,6 +1588,150 @@ export default function ProjectDetailClientPage({
                 {/* ── ACTIVITY ─────────────────────────────────────────────── */}
                 {activeSection === 'activity' && (
                     <div className="space-y-4">
+
+                        {/* Updates accordion (formerly "Recent") — first */}
+                        <Accordion
+                            title="Updates"
+                            defaultOpen={true}
+                            signal={latestOrPinnedPost?.pinnedAt
+                                ? '📌 Pinned update active'
+                                : publishedPosts.length > 0
+                                    ? `Last update ${new Date(publishedPosts[0]?.createdAt as string).toLocaleDateString()}`
+                                    : 'Activity Feed'
+                            }
+                            badge={
+                                <Badge variant="outline" className="text-[9px]">
+                                    {publishedPosts.length} {publishedPosts.length === 1 ? 'update' : 'updates'}
+                                </Badge>
+                            }
+                        >
+                            <div className="overflow-y-auto max-h-[65vh] pr-1 space-y-6">
+
+                                {/* Published posts */}
+                                {publishedPosts.length === 0 ? (
+                                    <p className="text-sm text-muted-foreground italic">No updates published yet.</p>
+                                ) : (
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        {publishedPosts.map(post => (
+                                            <Card
+                                                key={post.id}
+                                                className={cn(
+                                                    "p-4 space-y-2 relative hover:shadow-md transition-shadow cursor-pointer border-muted/50 bg-muted/20 flex flex-col justify-between",
+                                                    post.pinnedAt && "border-indigo-300 dark:border-indigo-800 bg-indigo-50/20 dark:bg-indigo-950/10"
+                                                )}
+                                                onClick={() => handleOpenPost(post)}
+                                            >
+                                                <div className="space-y-2">
+                                                    <div className="flex justify-between items-center text-[10px] text-muted-foreground">
+                                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                                            <span className="font-semibold text-indigo-600 dark:text-indigo-400">Published Update</span>
+                                                            {post.pinnedAt && (
+                                                                <Badge variant="outline" className="border-indigo-300 text-indigo-700 bg-indigo-50 dark:border-indigo-700 dark:text-indigo-400 dark:bg-indigo-950/20 text-[9px] font-bold uppercase tracking-wider py-0 px-1 gap-1">
+                                                                    <Pin className="h-2.5 w-2.5" /> Pinned
+                                                                </Badge>
+                                                            )}
+                                                        </div>
+                                                        <div className="flex items-center gap-1">
+                                                            <span>{new Date(post.createdAt as string).toLocaleDateString()}</span>
+                                                            {isLeadUser && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        handleTogglePin(post.id);
+                                                                    }}
+                                                                    title={post.pinnedAt ? "Unpin update" : "Pin update to top"}
+                                                                    className={cn(
+                                                                        "p-1 rounded hover:bg-muted transition-colors ml-1",
+                                                                        post.pinnedAt ? "text-indigo-600 dark:text-indigo-400" : "text-muted-foreground hover:text-foreground"
+                                                                    )}
+                                                                >
+                                                                    <Pin className={cn("h-3.5 w-3.5", post.pinnedAt && "fill-indigo-600 dark:fill-indigo-400")} />
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                    <h4 className="font-bold text-sm text-foreground/90">{post.title}</h4>
+                                                    <p className="text-xs text-muted-foreground line-clamp-3">{post.content}</p>
+                                                </div>
+
+                                                <div className="pt-2 border-t mt-2 flex items-center justify-between gap-2 flex-wrap" onClick={e => e.stopPropagation()}>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleOpenPost(post)}
+                                                        className="text-[11px] text-primary font-semibold hover:underline"
+                                                    >
+                                                        Read full update &rarr;
+                                                    </button>
+                                                    <PostShareControl postId={post.id} />
+                                                </div>
+                                            </Card>
+                                        ))}
+                                    </div>
+                                )}
+
+                                {/* Draft Updates — members/leads only */}
+                                {(isLead || isMember || currentUser?.role === 'admin') && draftPosts.length > 0 && (
+                                    <div className="space-y-3 pt-4 border-t">
+                                        <h3 className="text-sm font-semibold text-muted-foreground flex items-center gap-2">
+                                            Draft Updates
+                                            <Badge variant="secondary" className="text-[9px] uppercase tracking-wider font-semibold">Lead/Contributor Only</Badge>
+                                        </h3>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                            {draftPosts.map(post => {
+                                                const isAuthor = currentUser && post.userId === currentUser.id;
+                                                const cardInner = (
+                                                    <Card
+                                                        key={post.id}
+                                                        className="p-4 space-y-2 relative border-dashed hover:shadow-sm cursor-pointer bg-card border-amber-200 dark:border-amber-800"
+                                                        onClick={!isAuthor ? () => handleOpenPost(post) : undefined}
+                                                    >
+                                                        <div className="flex justify-between items-center text-[10px] text-muted-foreground">
+                                                            <span className="font-semibold text-amber-600 dark:text-amber-400">Draft</span>
+                                                            <span>{new Date(post.createdAt as string).toLocaleDateString()}</span>
+                                                        </div>
+                                                        <h4 className="font-bold text-sm text-foreground">{post.title}</h4>
+                                                        <p className="text-xs text-muted-foreground line-clamp-2">{post.content}</p>
+                                                        <span className="text-[10px] text-primary font-semibold hover:underline block pt-1">
+                                                            {isAuthor ? 'Edit draft →' : 'Preview draft →'}
+                                                        </span>
+                                                    </Card>
+                                                );
+                                                if (isAuthor) {
+                                                    return (
+                                                        <CreatePostDialog
+                                                            key={post.id}
+                                                            project={project}
+                                                            currentUser={currentUser}
+                                                            post={post}
+                                                            onPostSaved={handlePostSaved}
+                                                            trigger={cardInner}
+                                                        />
+                                                    );
+                                                }
+                                                return cardInner;
+                                            })}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Event Logs */}
+                                {activities && activities.length > 0 && (
+                                    <div className="space-y-2 pt-4 border-t">
+                                        <h3 className="text-sm font-semibold text-muted-foreground">Event Logs</h3>
+                                        <p className="text-xs text-muted-foreground">Event telemetry context utilized by Jester for daily briefings.</p>
+                                        <div className="space-y-2 mt-2">
+                                            {activities.map(activity => (
+                                                <div key={activity.id} className="flex flex-col text-xs border-l-2 pl-3 pb-1 border-slate-200 dark:border-slate-800">
+                                                    <span className="font-medium text-foreground/80 capitalize">{activity.type.replace(/-/g, ' ')}</span>
+                                                    <span className="text-muted-foreground text-[10px]">{new Date(activity.timestamp as string).toLocaleString()}</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        </Accordion>
 
                         {/* Tasks accordion — expanded by default */}
                         <Accordion
@@ -1498,107 +1866,6 @@ export default function ProjectDetailClientPage({
                                     </div>
                                 ) : (
                                     <p className="text-muted-foreground text-sm italic">No recommended learning paths for this project yet.</p>
-                                )}
-                            </div>
-                        </Accordion>
-
-                        {/* Recent Updates + Event Logs accordion */}
-                        <Accordion
-                            title="Recent"
-                            signal={publishedPosts.length > 0
-                                ? `Last update ${new Date(publishedPosts[publishedPosts.length - 1]?.createdAt as string).toLocaleDateString()}`
-                                : 'Activity Feed'
-                            }
-                            badge={
-                                <Badge variant="outline" className="text-[9px]">
-                                    {publishedPosts.length} {publishedPosts.length === 1 ? 'update' : 'updates'}
-                                </Badge>
-                            }
-                        >
-                            <div className="overflow-y-auto max-h-[65vh] pr-1 space-y-6">
-
-                                {/* Published posts */}
-                                {publishedPosts.length === 0 ? (
-                                    <p className="text-sm text-muted-foreground italic">No updates published yet.</p>
-                                ) : (
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                        {publishedPosts.map(post => (
-                                            <Card
-                                                key={post.id}
-                                                className="p-4 space-y-2 relative hover:shadow-md transition-shadow cursor-pointer border-muted/50 bg-muted/20"
-                                                onClick={() => setSelectedPost(post)}
-                                            >
-                                                <div className="flex justify-between items-center text-[10px] text-muted-foreground">
-                                                    <span className="font-semibold text-indigo-600 dark:text-indigo-400">Published Update</span>
-                                                    <span>{new Date(post.createdAt as string).toLocaleDateString()}</span>
-                                                </div>
-                                                <h4 className="font-bold text-sm text-foreground/90">{post.title}</h4>
-                                                <p className="text-xs text-muted-foreground line-clamp-2">{post.content}</p>
-                                                <span className="text-[10px] text-primary font-semibold hover:underline block pt-1">Read full update &rarr;</span>
-                                            </Card>
-                                        ))}
-                                    </div>
-                                )}
-
-                                {/* Draft Updates — members/leads only */}
-                                {(isLead || isMember || currentUser?.role === 'admin') && draftPosts.length > 0 && (
-                                    <div className="space-y-3 pt-4 border-t">
-                                        <h3 className="text-sm font-semibold text-muted-foreground flex items-center gap-2">
-                                            Draft Updates
-                                            <Badge variant="secondary" className="text-[9px] uppercase tracking-wider font-semibold">Lead/Contributor Only</Badge>
-                                        </h3>
-                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                            {draftPosts.map(post => {
-                                                const isAuthor = currentUser && post.userId === currentUser.id;
-                                                const cardInner = (
-                                                    <Card
-                                                        key={post.id}
-                                                        className="p-4 space-y-2 relative border-dashed hover:shadow-sm cursor-pointer bg-card border-amber-200 dark:border-amber-800"
-                                                        onClick={!isAuthor ? () => setSelectedPost(post) : undefined}
-                                                    >
-                                                        <div className="flex justify-between items-center text-[10px] text-muted-foreground">
-                                                            <span className="font-semibold text-amber-600 dark:text-amber-400">Draft</span>
-                                                            <span>{new Date(post.createdAt as string).toLocaleDateString()}</span>
-                                                        </div>
-                                                        <h4 className="font-bold text-sm text-foreground">{post.title}</h4>
-                                                        <p className="text-xs text-muted-foreground line-clamp-2">{post.content}</p>
-                                                        <span className="text-[10px] text-primary font-semibold hover:underline block pt-1">
-                                                            {isAuthor ? 'Edit draft →' : 'Preview draft →'}
-                                                        </span>
-                                                    </Card>
-                                                );
-                                                if (isAuthor) {
-                                                    return (
-                                                        <CreatePostDialog
-                                                            key={post.id}
-                                                            project={project}
-                                                            currentUser={currentUser}
-                                                            post={post}
-                                                            onPostSaved={handlePostSaved}
-                                                            trigger={cardInner}
-                                                        />
-                                                    );
-                                                }
-                                                return cardInner;
-                                            })}
-                                        </div>
-                                    </div>
-                                )}
-
-                                {/* Event Logs */}
-                                {activities && activities.length > 0 && (
-                                    <div className="space-y-2 pt-4 border-t">
-                                        <h3 className="text-sm font-semibold text-muted-foreground">Event Logs</h3>
-                                        <p className="text-xs text-muted-foreground">Event telemetry context utilized by Jester for daily briefings.</p>
-                                        <div className="space-y-2 mt-2">
-                                            {activities.map(activity => (
-                                                <div key={activity.id} className="flex flex-col text-xs border-l-2 pl-3 pb-1 border-slate-200 dark:border-slate-800">
-                                                    <span className="font-medium text-foreground/80 capitalize">{activity.type.replace(/-/g, ' ')}</span>
-                                                    <span className="text-muted-foreground text-[10px]">{new Date(activity.timestamp as string).toLocaleString()}</span>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
                                 )}
                             </div>
                         </Accordion>
@@ -1779,30 +2046,74 @@ export default function ProjectDetailClientPage({
 
             {/* Post preview modal */}
             {selectedPost && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-100">
-                    <div className="bg-background border rounded-xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-                        <div className="flex justify-between items-center border-b p-4 bg-muted/30">
-                            <div className="flex flex-col gap-0.5">
-                                {selectedPost.status === 'draft' && (
-                                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Draft</span>
-                                )}
-                                <h3 className="font-bold text-lg text-foreground">{selectedPost.title}</h3>
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-100"
+                    onClick={handleClosePostOverlay}
+                >
+                    <div
+                        className="bg-background border rounded-xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div className="flex justify-between items-start border-b p-4 bg-muted/30 gap-3">
+                            <div className="flex flex-col gap-1 min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    {selectedPost.status === 'draft' ? (
+                                        <Badge variant="outline" className="border-amber-300 text-amber-700 bg-amber-50 dark:border-amber-700 dark:text-amber-400 text-[10px] font-bold uppercase tracking-wider">
+                                            Draft
+                                        </Badge>
+                                    ) : (
+                                        <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                                            {selectedPost.pinnedAt ? '📌 Pinned Update' : 'Published Update'}
+                                        </span>
+                                    )}
+                                    {selectedPost.pinnedAt && selectedPost.status !== 'draft' && (
+                                        <Badge variant="outline" className="border-indigo-300 text-indigo-700 bg-indigo-50 dark:border-indigo-700 dark:text-indigo-400 text-[10px] font-bold uppercase tracking-wider py-0 px-1 gap-1">
+                                            <Pin className="h-2.5 w-2.5" /> Pinned
+                                        </Badge>
+                                    )}
+                                </div>
+                                <h3 className="font-bold text-lg text-foreground break-words">{selectedPost.title}</h3>
                                 <span className="text-xs text-muted-foreground">
-                                    {selectedPost.status === 'draft' ? 'Draft' : 'Published'} {new Date(selectedPost.createdAt as string).toLocaleString()} by{' '}
+                                    {new Date(selectedPost.createdAt as string).toLocaleString()} by{' '}
                                     {users.find(u => u.id === selectedPost.userId)?.name || users.find(u => u.id === selectedPost.userId)?.username || 'Unknown'}
+                                    {selectedPost.editedAt && ' • edited'}
                                 </span>
                             </div>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => setSelectedPost(null)}>
-                                <X className="h-4 w-4" />
-                            </Button>
+                            <div className="flex items-center gap-2 shrink-0">
+                                {isLeadUser && selectedPost.status !== 'draft' && (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => handleTogglePin(selectedPost.id)}
+                                        className={cn("h-8 text-xs gap-1.5", selectedPost.pinnedAt && "text-indigo-600 dark:text-indigo-400 border-indigo-200")}
+                                        title={selectedPost.pinnedAt ? "Unpin update" : "Pin update to top"}
+                                    >
+                                        <Pin className={cn("h-3.5 w-3.5", selectedPost.pinnedAt && "fill-indigo-600 dark:fill-indigo-400")} />
+                                        <span>{selectedPost.pinnedAt ? 'Pinned' : 'Pin'}</span>
+                                    </Button>
+                                )}
+                                <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={handleClosePostOverlay}>
+                                    <X className="h-4 w-4" />
+                                </Button>
+                            </div>
                         </div>
-                        <div className="p-6 overflow-y-auto prose dark:prose-invert max-w-none text-sm">
+                        <div className="p-6 overflow-y-auto prose dark:prose-invert max-w-none text-sm space-y-4">
                             <Markdown content={selectedPost.content} />
+                            {selectedPost.tags && selectedPost.tags.length > 0 && (
+                                <div className="mt-4 pt-4 border-t flex flex-wrap gap-2">
+                                    {selectedPost.tags.map(tag => (
+                                        <span key={tag} className="text-xs text-blue-600 dark:text-blue-400 font-medium">
+                                            #{tag}
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
                         </div>
-                        <div className="border-t p-3 bg-muted/20 flex justify-end">
-                            <Button variant="outline" size="sm" onClick={() => setSelectedPost(null)}>
+                        <div className="border-t p-3 bg-muted/20 flex items-center justify-between gap-2 flex-wrap">
+                            <PostShareControl postId={selectedPost.id} />
+                            <Button variant="outline" size="sm" onClick={handleClosePostOverlay}>
                                 Close
-            </Button>
+                            </Button>
                         </div>
                     </div>
                 </div>
