@@ -1,20 +1,18 @@
 'use client';
 
 import React, { useState } from 'react';
-import type { Post, User, HydratedProject } from '@/lib/types';
-import { formatSteemUrl } from '@/lib/utils';
+import Link from 'next/link';
+import type { Post, User, HydratedProject, Project } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import Markdown from '@/components/ui/markdown';
 import { toSafeDate } from '@/app/(app)/activity/utils';
 import { formatDistanceToNow } from 'date-fns';
 import { UserAvatar } from '@/components/user-avatar';
-import { SteemLogo } from '@/components/steem-logo';
 import { Badge } from '@/components/ui/badge';
-import { ExternalLink, Edit, Trash2, AlertTriangle, Pin, Link2, ChevronDown, ChevronUp, Check } from 'lucide-react';
-import { useToast } from '@/hooks/use-toast';
+import { Edit, Trash2, AlertTriangle, Pin, ArrowRight } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { CreatePostDialog } from '@/components/projects/create-post-dialog';
+import { CreatePostDialog, PostSteemStatus } from '@/components/projects/create-post-dialog';
 import { Button } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -29,79 +27,12 @@ import {
 } from '@/components/ui/alert-dialog';
 import { cn } from '@/lib/utils';
 
-function PostShareControl({ postId, projectId }: { postId: string; projectId: string }) {
-  const [isExpanded, setIsExpanded] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const { toast } = useToast();
-
-  const shareUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/projects/${projectId}?tab=activity&post=${postId}`
-    : '';
-
-  const handleCopy = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!shareUrl) return;
-    navigator.clipboard.writeText(shareUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-    toast({ title: 'Link copied to clipboard' });
-  };
-
-  const handleToggleExpand = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setIsExpanded(prev => !prev);
-  };
-
-  return (
-    <div className="inline-flex flex-col items-start gap-1.5" onClick={(e) => e.stopPropagation()}>
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors py-0.5 px-1.5 rounded hover:bg-muted"
-          title="Copy direct link to this update"
-        >
-          {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Link2 className="h-3 w-3" />}
-          <span>{copied ? 'Copied link' : 'Copy link'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={handleToggleExpand}
-          className="inline-flex items-center justify-center p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-          title={isExpanded ? "Hide direct URL" : "View direct URL"}
-        >
-          {isExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-        </button>
-      </div>
-      {isExpanded && (
-        <div className="flex items-center gap-1.5 bg-background border rounded-md p-1 shadow-sm max-w-xs sm:max-w-sm">
-          <input
-            type="text"
-            readOnly
-            value={shareUrl}
-            onFocus={(e) => e.target.select()}
-            className="text-[11px] bg-transparent text-muted-foreground w-full px-1.5 py-0.5 outline-none font-mono selection:bg-primary/20"
-          />
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={handleCopy}
-            className="h-6 px-2 text-[10px] shrink-0"
-          >
-            {copied ? 'Copied' : 'Copy'}
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 interface ProjectPostsTabProps {
   posts: Post[];
   users: User[];
   currentUser?: User;
   project?: HydratedProject;
+  projects?: Project[];
   onPostSaved?: (savedPost: Post) => void;
   onPostDeleted?: (postId: string, wasDraft: boolean) => void;
   onTogglePin?: (postId: string) => void;
@@ -112,11 +43,13 @@ export function ProjectPostsTab({
   users,
   currentUser,
   project,
+  projects,
   onPostSaved,
   onPostDeleted,
   onTogglePin,
 }: ProjectPostsTabProps) {
   const userMap = new Map(users.map(u => [u.id, u]));
+  const projectMap = new Map((projects ?? []).map(p => [p.id, p]));
 
   const isAdmin = currentUser?.role === 'admin';
   const isTeamMember = !!(
@@ -177,7 +110,10 @@ export function ProjectPostsTab({
   // Can the current user perform an action on a given post?
   // -----------------------------------------------------------------------
   const canEdit = (post: Post) =>
-    !post.deletedAt && currentUser && post.userId === currentUser.id;
+    !post.deletedAt &&
+    !!currentUser &&
+    post.userId === currentUser.id &&
+    (post.status === 'draft' ? isTeamMember : isLead);
 
   const canDelete = (post: Post) =>
     !post.deletedAt &&
@@ -334,34 +270,14 @@ export function ProjectPostsTab({
                             onConfirm={handleDeleteConfirmed}
                           />
                         )}
-                        {/* Steem badges */}
-                        {post.steemStatus === 'confirmed' && (
-                          <Badge
-                            variant="outline"
-                            className="gap-1.5 py-1 px-2 border-blue-200 bg-blue-50 text-blue-700 dark:bg-blue-900/20 dark:text-blue-400"
-                          >
-                            <SteemLogo className="h-3 w-3" />
-                            <span className="text-[10px] font-bold uppercase tracking-wider">
-                              Broadcasted
-                            </span>
-                            <a
-                              href={formatSteemUrl(`@${post.steemAuthor}/${post.steemPermlink}`, currentUser?.steemPreferredDomain)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="ml-1 hover:text-blue-800"
-                            >
-                              <ExternalLink className="h-3 w-3" />
-                            </a>
-                          </Badge>
-                        )}
-                        {post.steemStatus === 'pending' && (
-                          <Badge variant="outline" className="gap-1.5 py-1 px-2 animate-pulse">
-                            <SteemLogo className="h-3 w-3 text-gray-400" />
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                              Pending Steem
-                            </span>
-                          </Badge>
-                        )}
+                        {/* Steem badges & retry */}
+                        <PostSteemStatus
+                          post={post}
+                          projectName={project?.name}
+                          currentUser={currentUser}
+                          canRetry={canEdit(post)}
+                          onPostSaved={onPostSaved}
+                        />
                       </div>
                     </>
                   )}
@@ -382,7 +298,17 @@ export function ProjectPostsTab({
                 )}
                 {!isDraftList && (
                   <div className="mt-4 pt-3 border-t flex items-center justify-between gap-2">
-                    <PostShareControl postId={post.id} projectId={post.projectId} />
+                    <Link
+                      href={`/projects/${post.projectId}?tab=activity&post=${post.id}`}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline transition-colors"
+                    >
+                      <span>
+                        {projectMap.get(post.projectId)?.name
+                          ? `View in ${projectMap.get(post.projectId)!.name} updates`
+                          : 'View in project updates'}
+                      </span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
                   </div>
                 )}
               </CardContent>

@@ -68,14 +68,30 @@ export async function updatePostAction(
     const project = await findProjectById(post.projectId, user);
     if (!project) return { error: 'Project not found' };
 
-    const isMember = project.team.some(member => member.userId === user.id) || project.owner?.id === user.id;
+    const isLead =
+        project.team.some(m => m.userId === user.id && m.role === 'lead') ||
+        project.owner?.id === user.id ||
+        user.role === 'admin';
+    const isMember = project.team.some(member => member.userId === user.id) || isLead;
     if (!isMember) return { error: 'You must be a team member to update posts.' };
 
     // Only the author can edit their own post
     if (post.userId !== user.id) return { error: 'Only the author can edit this post.' };
 
+    // Published posts can only be edited by authors who are still project leads
+    if (post.status !== 'draft' && !isLead) {
+        return { error: 'Only project leads can edit published posts.' };
+    }
+
     // Stamp editedAt when a published post is being saved as published
     const isEditing = post.status === 'published' && data.status === 'published';
+
+    const nextSteemStatus: Post['steemStatus'] =
+        data.status === 'draft'
+            ? (data.broadcastToSteem ? 'pending' : 'none')
+            : data.broadcastToSteem
+                ? 'pending'
+                : (post.status === 'draft' ? 'none' : post.steemStatus);
 
     try {
         await updatePost(postId, {
@@ -83,7 +99,7 @@ export async function updatePostAction(
             content: data.content,
             tags: data.tags,
             status: data.status,
-            steemStatus: data.broadcastToSteem ? 'pending' : post.steemStatus,
+            steemStatus: nextSteemStatus,
             steemPermlink: data.steemPermlink ?? post.steemPermlink,
             steemAuthor: data.broadcastToSteem ? user.steemUsername : post.steemAuthor,
             ...(isEditing ? { editedAt: new Date().toISOString() } : {}),
@@ -192,11 +208,38 @@ export async function confirmSteemBroadcastAction(postId: string, permlink: stri
     const user = await getAuthenticatedUser();
     if (!user) return { error: 'Not authenticated' };
 
+    const post = await findPostById(postId);
+    if (!post) return { error: 'Post not found' };
+
     try {
         await updatePost(postId, {
             steemStatus: 'confirmed',
             steemPermlink: permlink,
+            ...(user.steemUsername ? { steemAuthor: user.steemUsername } : {}),
         });
+        revalidatePath(`/projects/${post.projectId}`);
+        revalidatePath('/feed');
+        return { success: true };
+    } catch (error: any) {
+        return { error: error.message };
+    }
+}
+
+export async function failSteemBroadcastAction(postId: string, permlink?: string) {
+    const user = await getAuthenticatedUser();
+    if (!user) return { error: 'Not authenticated' };
+
+    const post = await findPostById(postId);
+    if (!post) return { error: 'Post not found' };
+
+    try {
+        await updatePost(postId, {
+            steemStatus: 'failed',
+            ...(permlink ? { steemPermlink: permlink } : {}),
+            ...(user.steemUsername ? { steemAuthor: user.steemUsername } : {}),
+        });
+        revalidatePath(`/projects/${post.projectId}`);
+        revalidatePath('/feed');
         return { success: true };
     } catch (error: any) {
         return { error: error.message };

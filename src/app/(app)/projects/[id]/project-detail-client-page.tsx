@@ -29,7 +29,7 @@ import TaskBoard from '@/components/task-board';
 import DiscussionForum from '@/components/discussion-forum';
 import { OnboardContributorDialog } from '@/components/projects/onboard-contributor-dialog';
 import ProjectTeam from '@/components/project-team';
-import { CreatePostDialog } from '@/components/projects/create-post-dialog';
+import { CreatePostDialog, PostSteemStatus } from '@/components/projects/create-post-dialog';
 import ProjectGovernance from '@/components/projects/project-governance';
 import { Button } from '@/components/ui/button';
 import Markdown from '@/components/ui/markdown';
@@ -1097,7 +1097,14 @@ export default function ProjectDetailClientPage({
             }
             return [savedPost, ...prev];
         });
+        setSelectedPost(prev => (prev && prev.id === savedPost.id ? savedPost : prev));
     };
+
+    const canEditPost = useCallback((post: Post) => {
+        if (post.deletedAt || !currentUser || post.userId !== currentUser.id) return false;
+        if (post.status === 'draft') return !!(isMember || isLeadUser);
+        return isLeadUser;
+    }, [currentUser, isMember, isLeadUser]);
 
     const handleTogglePin = useCallback(async (postId: string) => {
         const result = await togglePinPostAction(postId);
@@ -1453,9 +1460,36 @@ export default function ProjectDetailClientPage({
                                                         <Pin className="h-2.5 w-2.5" /> Pinned
                                                     </Badge>
                                                 )}
+                                                <PostSteemStatus
+                                                    post={latestOrPinnedPost}
+                                                    projectName={project.name}
+                                                    currentUser={currentUser}
+                                                    canRetry={canEditPost(latestOrPinnedPost)}
+                                                    onPostSaved={handlePostSaved}
+                                                />
                                             </div>
-                                            <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                                            <div className="flex items-center gap-1 text-[10px] text-muted-foreground" onClick={e => e.stopPropagation()}>
                                                 <span>{new Date(latestOrPinnedPost.createdAt as string).toLocaleDateString()}</span>
+                                                {latestOrPinnedPost.editedAt && (
+                                                    <span className="italic">• edited</span>
+                                                )}
+                                                {canEditPost(latestOrPinnedPost) && currentUser && (
+                                                    <CreatePostDialog
+                                                        project={project}
+                                                        currentUser={currentUser}
+                                                        post={latestOrPinnedPost}
+                                                        onPostSaved={handlePostSaved}
+                                                        trigger={
+                                                            <button
+                                                                type="button"
+                                                                title="Edit update"
+                                                                className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors ml-1"
+                                                            >
+                                                                <FilePenLine className="h-3.5 w-3.5" />
+                                                            </button>
+                                                        }
+                                                    />
+                                                )}
                                                 {isLeadUser && (
                                                     <button
                                                         type="button"
@@ -1465,7 +1499,7 @@ export default function ProjectDetailClientPage({
                                                         }}
                                                         title={latestOrPinnedPost.pinnedAt ? "Unpin update" : "Pin update to top"}
                                                         className={cn(
-                                                            "p-1 rounded hover:bg-muted transition-colors ml-1",
+                                                            "p-1 rounded hover:bg-muted transition-colors ml-0.5",
                                                             latestOrPinnedPost.pinnedAt ? "text-indigo-600 dark:text-indigo-400" : "text-muted-foreground hover:text-foreground"
                                                         )}
                                                     >
@@ -1622,7 +1656,7 @@ export default function ProjectDetailClientPage({
                                                 onClick={() => handleOpenPost(post)}
                                             >
                                                 <div className="space-y-2">
-                                                    <div className="flex justify-between items-center text-[10px] text-muted-foreground">
+                                                    <div className="flex justify-between items-center text-[10px] text-muted-foreground gap-2">
                                                         <div className="flex items-center gap-1.5 flex-wrap">
                                                             <span className="font-semibold text-indigo-600 dark:text-indigo-400">Published Update</span>
                                                             {post.pinnedAt && (
@@ -1630,9 +1664,36 @@ export default function ProjectDetailClientPage({
                                                                     <Pin className="h-2.5 w-2.5" /> Pinned
                                                                 </Badge>
                                                             )}
+                                                            <PostSteemStatus
+                                                                post={post}
+                                                                projectName={project.name}
+                                                                currentUser={currentUser}
+                                                                canRetry={canEditPost(post)}
+                                                                onPostSaved={handlePostSaved}
+                                                            />
                                                         </div>
-                                                        <div className="flex items-center gap-1">
+                                                        <div className="flex items-center gap-1 shrink-0" onClick={e => e.stopPropagation()}>
                                                             <span>{new Date(post.createdAt as string).toLocaleDateString()}</span>
+                                                            {post.editedAt && (
+                                                                <span className="italic">• edited</span>
+                                                            )}
+                                                            {canEditPost(post) && currentUser && (
+                                                                <CreatePostDialog
+                                                                    project={project}
+                                                                    currentUser={currentUser}
+                                                                    post={post}
+                                                                    onPostSaved={handlePostSaved}
+                                                                    trigger={
+                                                                        <button
+                                                                            type="button"
+                                                                            title="Edit update"
+                                                                            className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors ml-1"
+                                                                        >
+                                                                            <FilePenLine className="h-3.5 w-3.5" />
+                                                                        </button>
+                                                                    }
+                                                                />
+                                                            )}
                                                             {isLeadUser && (
                                                                 <button
                                                                     type="button"
@@ -1642,7 +1703,7 @@ export default function ProjectDetailClientPage({
                                                                     }}
                                                                     title={post.pinnedAt ? "Unpin update" : "Pin update to top"}
                                                                     className={cn(
-                                                                        "p-1 rounded hover:bg-muted transition-colors ml-1",
+                                                                        "p-1 rounded hover:bg-muted transition-colors ml-0.5",
                                                                         post.pinnedAt ? "text-indigo-600 dark:text-indigo-400" : "text-muted-foreground hover:text-foreground"
                                                                     )}
                                                                 >
@@ -2071,6 +2132,13 @@ export default function ProjectDetailClientPage({
                                             <Pin className="h-2.5 w-2.5" /> Pinned
                                         </Badge>
                                     )}
+                                    <PostSteemStatus
+                                        post={selectedPost}
+                                        projectName={project.name}
+                                        currentUser={currentUser}
+                                        canRetry={canEditPost(selectedPost)}
+                                        onPostSaved={handlePostSaved}
+                                    />
                                 </div>
                                 <h3 className="font-bold text-lg text-foreground break-words">{selectedPost.title}</h3>
                                 <span className="text-xs text-muted-foreground">
@@ -2080,6 +2148,25 @@ export default function ProjectDetailClientPage({
                                 </span>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
+                                {canEditPost(selectedPost) && currentUser && (
+                                    <CreatePostDialog
+                                        project={project}
+                                        currentUser={currentUser}
+                                        post={selectedPost}
+                                        onPostSaved={handlePostSaved}
+                                        trigger={
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                className="h-8 text-xs gap-1.5"
+                                                title={selectedPost.status === 'draft' ? 'Edit draft' : 'Edit post'}
+                                            >
+                                                <FilePenLine className="h-3.5 w-3.5" />
+                                                <span>Edit</span>
+                                            </Button>
+                                        }
+                                    />
+                                )}
                                 {isLeadUser && selectedPost.status !== 'draft' && (
                                     <Button
                                         variant="outline"
