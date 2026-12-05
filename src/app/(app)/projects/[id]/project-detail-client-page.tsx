@@ -108,6 +108,7 @@ interface ProjectDetailClientPageProps {
     initialPostId?: string;
     activities?: Activity[];
     isQueenEnabled?: boolean;
+    isJesterEnabled?: boolean;
     parentOptions?: Array<{ id: string; title: string; type: 'project' | 'collection' | 'platform' }>;
     fundingGoals?: FundryFundingGoal[];
     fundingAllocations?: FundryAllocation[];
@@ -598,6 +599,7 @@ export default function ProjectDetailClientPage({
     initialPostId,
     activities,
     isQueenEnabled,
+    isJesterEnabled,
     parentOptions,
     fundingGoals = [],
     fundingAllocations = [],
@@ -725,7 +727,7 @@ export default function ProjectDetailClientPage({
 
     const isOwner = !!currentUser && currentUser.id === project.owner?.id;
     const isLeadUser = !!(isLead || isOwner || currentUser?.role === 'admin');
-    const showLeadDashboard = isLead || isOwner;
+    const showLeadDashboard = isLeadUser;
     const isGuest = !currentUser || currentUser.role === 'guest';
     const hasReadAccess = !isGuest || !!inviteToken;
 
@@ -2032,36 +2034,13 @@ export default function ProjectDetailClientPage({
                                     </Badge>
                                 }
                             >
-                                <div className="mt-3 space-y-6">
-                                    {/* Needs Attention */}
-                                    <Card className="border-amber-200 bg-amber-50/10 dark:bg-amber-950/5">
-                                        <CardHeader className="pb-2">
-                                            <CardTitle className="text-base font-bold text-amber-900 dark:text-amber-200">
-                                                Needs Attention
-                                            </CardTitle>
-                                        </CardHeader>
-                                        <CardContent>
-                                            <ul className="space-y-2 text-sm text-amber-800 dark:text-amber-300 list-disc pl-5">
-                                                {tasks.filter(t => t.title.toLowerCase().includes('blocked') || t.description?.toLowerCase().includes('blocked')).length > 0 && (
-                                                    <li>
-                                                        There are {tasks.filter(t => t.title.toLowerCase().includes('blocked') || t.description?.toLowerCase().includes('blocked')).length} blocked tasks on the board.
-                                                    </li>
-                                                )}
-                                                {liveFundingGoals.filter(g => g.fundingStatus === 'funded' && g.workStatus === 'not_started').length > 0 && (
-                                                    <li>
-                                                        There are {liveFundingGoals.filter(g => g.fundingStatus === 'funded' && g.workStatus === 'not_started').length} fully funded goals ready to start.
-                                                    </li>
-                                                )}
-                                                {!project.team.some(m => m.role === 'lead') && (
-                                                    <li>This project does not have any active leads assigned.</li>
-                                                )}
-                                                <li>Review AI-generated task recommendations from Session Queen below.</li>
-                                            </ul>
-                                        </CardContent>
-                                    </Card>
-
-                                    {/* AI lead dashboard */}
-                                    <LeadDashboardTab projectId={project.id} />
+                                <div className="mt-3">
+                                    {/* Jester Sensemaker & Session Queen Lead Dashboard */}
+                                    <LeadDashboardTab
+                                        projectId={project.id}
+                                        isJesterEnabled={isJesterEnabled}
+                                        isAdmin={currentUser?.role === 'admin'}
+                                    />
                                 </div>
                             </Accordion>
                         ) : (

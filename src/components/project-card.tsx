@@ -318,9 +318,11 @@ export default function ProjectCard({
               </div>
               <Progress value={project.progress || 0} className='h-2' />
             </div>
-            <div className='flex items-center space-x-2 text-sm text-muted-foreground'>
-                <Sparkles className='h-4 w-4 text-amber-500' />
-                <span>Jester forecast: {project.progress ? (project.progress > 50 ? 'Strong momentum, high viability' : 'Building foundational momentum') : 'Analyzing project state...'}</span>
+            <div className='flex items-start space-x-2 text-sm text-muted-foreground'>
+                <Sparkles className='h-4 w-4 text-amber-500 mt-0.5 shrink-0' />
+                <span className='line-clamp-2'>
+                  Jester forecast: {project.jesterSummary?.forecast || 'Awaiting first Jester brief'}
+                </span>
             </div>
           </CardContent>
           <CardFooter className='relative z-20 pointer-events-none flex items-center justify-between bg-muted/50 p-4 mt-auto'>

@@ -2,7 +2,13 @@
 
 import { useState, useEffect } from 'react';
 import { PlatformConfig, User, DecisionModel, ValueFlowBucket, FinancialSnapshot } from '@/lib/types';
-import { updatePlatformConfigAction, getAllUsersForAdminAction, setUserAdminStatusAction } from '@/app/actions/admin';
+import {
+    updatePlatformConfigAction,
+    getAllUsersForAdminAction,
+    setUserAdminStatusAction,
+    getProjectsForAdminAction,
+} from '@/app/actions/admin';
+import { resolveGeminiModel } from '@/lib/ai/prompt-templates';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,6 +24,8 @@ import PaymentDiagnostics from './payment-diagnostics';
 export default function AdminClientPage({ initialConfig, currentUserId }: { initialConfig: PlatformConfig, currentUserId: string }) {
     const [config, setConfig] = useState<PlatformConfig>(() => {
         const copy = { ...initialConfig };
+        copy.activeAiModel = resolveGeminiModel(copy.activeAiModel).model;
+        copy.projectOverrides = copy.projectOverrides || {};
         if (!copy.defaultGovernance) {
             copy.defaultGovernance = {
                 decisionModel: 'project_lead_advisory',
@@ -39,16 +47,24 @@ export default function AdminClientPage({ initialConfig, currentUserId }: { init
     const [isSaving, setIsSaving] = useState(false);
     const [users, setUsers] = useState<User[]>([]);
     const [selectedUserId, setSelectedUserId] = useState<string>('');
+    const [adminProjects, setAdminProjects] = useState<Array<{ id: string; name: string; status?: string }>>([]);
+    const [selectedOverrideProjectId, setSelectedOverrideProjectId] = useState<string>('');
     const { toast } = useToast();
 
     useEffect(() => {
-        const fetchUsers = async () => {
-            const res = await getAllUsersForAdminAction();
-            if (res.success && res.data) {
-                setUsers(res.data);
+        const fetchAdminData = async () => {
+            const [usersRes, projectsRes] = await Promise.all([
+                getAllUsersForAdminAction(),
+                getProjectsForAdminAction(),
+            ]);
+            if (usersRes.success && usersRes.data) {
+                setUsers(usersRes.data);
+            }
+            if (projectsRes.success && projectsRes.data) {
+                setAdminProjects(projectsRes.data);
             }
         };
-        fetchUsers();
+        fetchAdminData();
     }, []);
 
     const handleSave = async () => {
@@ -88,6 +104,48 @@ export default function AdminClientPage({ initialConfig, currentUserId }: { init
                 [feature]: !prev.defaultFeaturesEnabled[feature]
             }
         }));
+    };
+
+    const handleAddProjectOverride = () => {
+        if (!selectedOverrideProjectId) return;
+        setConfig(prev => ({
+            ...prev,
+            projectOverrides: {
+                ...(prev.projectOverrides || {}),
+                [selectedOverrideProjectId]: {
+                    jester: true,
+                    queen: prev.defaultFeaturesEnabled?.queen || false,
+                },
+            },
+        }));
+        setSelectedOverrideProjectId('');
+    };
+
+    const handleToggleProjectOverride = (projectId: string, feature: 'jester' | 'queen') => {
+        setConfig(prev => {
+            const current = prev.projectOverrides?.[projectId] || {};
+            return {
+                ...prev,
+                projectOverrides: {
+                    ...(prev.projectOverrides || {}),
+                    [projectId]: {
+                        ...current,
+                        [feature]: !current[feature],
+                    },
+                },
+            };
+        });
+    };
+
+    const handleRemoveProjectOverride = (projectId: string) => {
+        setConfig(prev => {
+            const nextOverrides = { ...(prev.projectOverrides || {}) };
+            delete nextOverrides[projectId];
+            return {
+                ...prev,
+                projectOverrides: nextOverrides,
+            };
+        });
     };
 
     const handleAddAdmin = async () => {
@@ -220,9 +278,11 @@ export default function AdminClientPage({ initialConfig, currentUserId }: { init
                                 <SelectValue placeholder="Select a model" />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="gemini-1.5-pro">Gemini 1.5 Pro (Firebase AI Logic)</SelectItem>
-                                <SelectItem value="gemini-1.5-flash">Gemini 1.5 Flash (Firebase AI Logic)</SelectItem>
-                                <SelectItem value="perplexity-computer">Perplexity Computer API</SelectItem>
+                                <SelectItem value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Recommended — Fastest &amp; Lowest Cost)</SelectItem>
+                                <SelectItem value="gemini-3.8-flash">Gemini 3.8 Flash (Balanced Speed &amp; Reasoning)</SelectItem>
+                                <SelectItem value="gemini-4-hydrogen">Gemini 4 Hydrogen (Fast Frontier Agentic)</SelectItem>
+                                <SelectItem value="gemini-4-neon">Gemini 4 Neon (Deep Analysis &amp; Reasoning)</SelectItem>
+                                <SelectItem value="perplexity-computer">Perplexity Computer API (Upcoming)</SelectItem>
                             </SelectContent>
                         </Select>
                         <p className="text-xs text-muted-foreground">
@@ -256,6 +316,88 @@ export default function AdminClientPage({ initialConfig, currentUserId }: { init
                             checked={config.defaultFeaturesEnabled['jester'] || false} 
                             onCheckedChange={() => toggleFeature('jester')}
                         />
+                    </div>
+
+                    {/* Per-Project AI Overrides */}
+                    <div className="pt-4 border-t space-y-4">
+                        <div>
+                            <Label className="text-base">Per-Project AI Overrides</Label>
+                            <p className="text-sm text-muted-foreground">
+                                Pilot Jester or Queen on specific projects without changing the global default.
+                            </p>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row gap-2">
+                            <Select value={selectedOverrideProjectId} onValueChange={setSelectedOverrideProjectId}>
+                                <SelectTrigger className="max-w-md">
+                                    <SelectValue placeholder="Select a project to override..." />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {adminProjects
+                                        .filter(p => !(config.projectOverrides && config.projectOverrides[p.id]))
+                                        .map(p => (
+                                            <SelectItem key={p.id} value={p.id}>
+                                                {p.name} ({p.status})
+                                            </SelectItem>
+                                        ))}
+                                </SelectContent>
+                            </Select>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={handleAddProjectOverride}
+                                disabled={!selectedOverrideProjectId}
+                                className="gap-1.5 shrink-0"
+                            >
+                                <Plus className="h-4 w-4" />
+                                Add Override
+                            </Button>
+                        </div>
+
+                        {config.projectOverrides && Object.keys(config.projectOverrides).length > 0 && (
+                            <div className="space-y-2">
+                                {Object.entries(config.projectOverrides).map(([projId, flags]) => {
+                                    const projName = adminProjects.find(p => p.id === projId)?.name || projId;
+                                    return (
+                                        <div
+                                            key={projId}
+                                            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 border rounded-lg bg-background"
+                                        >
+                                            <div className="min-w-0">
+                                                <p className="font-medium text-sm truncate">{projName}</p>
+                                                <p className="text-[11px] font-mono text-muted-foreground">{projId}</p>
+                                            </div>
+                                            <div className="flex items-center gap-4 shrink-0">
+                                                <div className="flex items-center gap-2">
+                                                    <Label className="text-xs text-muted-foreground">Jester</Label>
+                                                    <Switch
+                                                        checked={!!flags.jester}
+                                                        onCheckedChange={() => handleToggleProjectOverride(projId, 'jester')}
+                                                    />
+                                                </div>
+                                                <div className="flex items-center gap-2">
+                                                    <Label className="text-xs text-muted-foreground">Queen</Label>
+                                                    <Switch
+                                                        checked={!!flags.queen}
+                                                        onCheckedChange={() => handleToggleProjectOverride(projId, 'queen')}
+                                                    />
+                                                </div>
+                                                <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                                    onClick={() => handleRemoveProjectOverride(projId)}
+                                                    title="Remove override (revert to global default)"
+                                                >
+                                                    <Trash2 className="h-4 w-4" />
+                                                </Button>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
                     </div>
                 </div>
             </div>
