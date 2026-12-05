@@ -47,5 +47,7 @@ env:
   - variable: SQUARE_WEBHOOK_NOTIFICATION_URL
     value: "https://app.openforproduct.com/api/webhooks/square"
     availability: [RUNTIME]
-
+  - variable: GEMINI_API_KEY
+    secret: GEMINI_API_KEY
+    availability: [RUNTIME]
 
