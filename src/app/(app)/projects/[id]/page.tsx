@@ -1,11 +1,11 @@
 
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { 
-    findProjectById, 
-    getDiscussionsForProject, 
-    findTasksByProjectId, 
-    getAllUsers, 
+import {
+    findProjectById,
+    getDiscussionsForProject,
+    findTasksByProjectId,
+    getAllUsers,
     getRecommendedLearningPathsForProject,
     getPostsByProject,
     getChildProjects,
@@ -18,8 +18,8 @@ import { getAuthenticatedUser } from '@/lib/session.server';
 import { adminDb } from '@/lib/firebase.server';
 import { getPlatformConfigAction } from '@/app/actions/admin';
 import ProjectDetailClientPage from './project-detail-client-page';
-import type { 
-    User, 
+import type {
+    User,
     Discussion,
     HydratedProject,
     Task,
@@ -29,6 +29,7 @@ import type {
 } from '@/lib/types';
 import { deepSerialize } from '@/lib/utils.server';
 import { extractId } from '@/lib/slug';
+import { isFeatureEnabledForProject } from '@/lib/ai/prompt-templates';
 
 export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
     const cleanId = extractId(params.id);
@@ -51,6 +52,7 @@ interface ProjectPageData {
     childProjects: HydratedProject[];
     activities: Activity[];
     isQueenEnabled: boolean;
+    isJesterEnabled: boolean;
 }
 
 async function getProjectPageData(projectId: string, inviteToken?: string): Promise<ProjectPageData> {
@@ -68,7 +70,7 @@ async function getProjectPageData(projectId: string, inviteToken?: string): Prom
     ]);
 
     if (!project) {
-        return { project: null, discussions: [], tasks: [], posts: [], users: [], currentUser: null, learningPaths: [], childProjects: [], activities: [], isQueenEnabled: false };
+        return { project: null, discussions: [], tasks: [], posts: [], users: [], currentUser: null, learningPaths: [], childProjects: [], activities: [], isQueenEnabled: false, isJesterEnabled: false };
     }
 
     // Check project visibility access
@@ -100,7 +102,7 @@ async function getProjectPageData(projectId: string, inviteToken?: string): Prom
     }
 
     if (!hasAccess) {
-        return { project: null, discussions: [], tasks: [], posts: [], users: [], currentUser: null, learningPaths: [], childProjects: [], activities: [], isQueenEnabled: false };
+        return { project: null, discussions: [], tasks: [], posts: [], users: [], currentUser: null, learningPaths: [], childProjects: [], activities: [], isQueenEnabled: false, isJesterEnabled: false };
     }
 
     const learningPaths = await getRecommendedLearningPathsForProject(project);
@@ -139,7 +141,8 @@ async function getProjectPageData(projectId: string, inviteToken?: string): Prom
         learningPaths,
         childProjects,
         activities,
-        isQueenEnabled: configRes.success && configRes.data?.defaultFeaturesEnabled?.queen ? true : false,
+        isQueenEnabled: configRes.success ? isFeatureEnabledForProject(configRes.data, cleanId, 'queen') : false,
+        isJesterEnabled: configRes.success ? isFeatureEnabledForProject(configRes.data, cleanId, 'jester') : false,
     };
 }
 
@@ -151,17 +154,18 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
         notFound();
     }
 
-    const { 
-        project, 
-        discussions, 
-        tasks, 
+    const {
+        project,
+        discussions,
+        tasks,
         posts,
-        users, 
-        currentUser, 
+        users,
+        currentUser,
         learningPaths,
         childProjects,
         activities,
-        isQueenEnabled
+        isQueenEnabled,
+        isJesterEnabled
     } = data;
 
     // Fetch parent options (the direct parent project, and collections containing this project)
@@ -220,6 +224,7 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
             childProjects={deepSerialize(childProjects)}
             activities={deepSerialize(activities)}
             isQueenEnabled={isQueenEnabled}
+            isJesterEnabled={isJesterEnabled}
             inviteToken={searchParams.inviteToken}
             initialTab={searchParams.tab}
             initialPostId={searchParams.post}

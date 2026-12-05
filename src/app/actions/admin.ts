@@ -32,7 +32,7 @@ export async function getPlatformConfigAction(): Promise<{ success: boolean; dat
                 success: true,
                 data: {
                     id: 'global_settings',
-                    activeAiModel: 'gemini-1.5-pro',
+                    activeAiModel: 'gemini-3.5-flash-lite',
                     defaultFeaturesEnabled: {
                         jester: false,
                         queen: false,
@@ -63,7 +63,10 @@ export async function updatePlatformConfigAction(config: PlatformConfig): Promis
             return { success: false, error: 'Unauthorized. You are not a platform admin.' };
         }
 
-        await adminDb.collection('platform_config').doc('global_settings').set(config, { merge: true });
+        const docRef = adminDb.collection('platform_config').doc('global_settings');
+        await docRef.set(config, { merge: true });
+        // Ensure removed keys in projectOverrides are actually deleted rather than kept by merge
+        await docRef.update({ projectOverrides: config.projectOverrides || {} });
         
         if (config.defaultGovernance) {
             await cascadeGlobalGovernanceUpdates(config.defaultGovernance);
@@ -87,6 +90,37 @@ export async function getAllUsersForAdminAction(): Promise<{ success: boolean; d
         const snapshot = await adminDb.collection('users').get();
         const users = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
         return { success: true, data: JSON.parse(JSON.stringify(users)) as User[] };
+    } catch (e: any) {
+        return { success: false, error: e.message };
+    }
+}
+
+export async function getProjectsForAdminAction(): Promise<{
+    success: boolean;
+    data?: Array<{ id: string; name: string; status?: string }>;
+    error?: string;
+}> {
+    try {
+        const currentUser = await getAuthenticatedUser();
+        if (!currentUser) return { success: false, error: 'Not authenticated' };
+
+        if (currentUser.role !== 'admin') {
+            return { success: false, error: 'Unauthorized' };
+        }
+
+        const snapshot = await adminDb.collection('projects').get();
+        const projects = snapshot.docs
+            .map(doc => {
+                const d = doc.data();
+                return {
+                    id: doc.id,
+                    name: d.name || d.title || 'Untitled Project',
+                    status: d.status || 'draft',
+                };
+            })
+            .sort((a, b) => a.name.localeCompare(b.name));
+
+        return { success: true, data: projects };
     } catch (e: any) {
         return { success: false, error: e.message };
     }

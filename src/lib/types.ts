@@ -78,6 +78,7 @@ export interface Project {
     fundry?: FundryConfig;
     featured?: boolean;
     featuredCardUpdatedAt?: Timestamp | string;
+    jesterSummary?: JesterProjectSummary;
 }
 
 export interface FeaturedProjectCard {
@@ -189,6 +190,7 @@ export interface HydratedProject {
     fundry?: FundryConfig;
     featured?: boolean;
     featuredCardUpdatedAt?: Timestamp | string;
+    jesterSummary?: JesterProjectSummary;
 }
 
 export interface HydratedProjectMember {
@@ -599,14 +601,64 @@ export interface QueenAction {
     editsDiff?: Record<string, any>;
 }
 
+export type JesterMomentum = 'strong' | 'steady' | 'stalling' | 'quiet';
+
+export interface JesterProjectSummary {
+    forecast: string;
+    momentum: JesterMomentum;
+    updatedAt: string;
+}
+
+export type JesterInsightKind =
+    | 'stalled_task'
+    | 'blocked_task'
+    | 'unassigned_task'
+    | 'funded_goal_idle'
+    | 'pending_queen_action'
+    | 'momentum_drop'
+    | 'missing_context';
+
 export interface JesterInsight {
     id: string;
     projectId: string;
-    kind: string; // 'stalled_task', 'pattern_stabilizing', etc.
+    kind: JesterInsightKind | string;
+    title?: string;
     summary: string;
     evidence: Record<string, any>;
     severity: 'info' | 'nudge' | 'warning';
+    fingerprint?: string;
     createdAt: Timestamp | string;
+    updatedAt?: Timestamp | string;
+    dismissedAt?: string;
+    dismissedBy?: string;
+}
+
+export interface JesterBriefCounts {
+    happenings: number;
+    stalls: number;
+    signOffs: number;
+}
+
+export interface JesterBrief {
+    id: string;
+    projectId: string;
+    generatedBy: UserId;
+    generatedAt: string;
+    model: string;
+    promptTemplateId: string;
+    markdown: string;
+    momentum: JesterMomentum;
+    oneLineForecast: string;
+    counts: JesterBriefCounts;
+    signalSnapshot?: {
+        openTasks: number;
+        completedTasks: number;
+        stalledTasks: number;
+        blockedTasks: number;
+        activeInsights: number;
+        pendingQueenActions: number;
+    };
+    aiCallLogId?: string;
 }
 
 export interface AiCallLog {
