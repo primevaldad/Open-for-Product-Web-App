@@ -261,8 +261,9 @@ function MemberOfIndicator({
     const [removing, setRemoving] = useState<string | null>(null);
     const { toast } = useToast();
 
-    const load = useCallback(async () => {
-        setLoading(true);
+    // `silent` refreshes keep the current label visible (used when the popover opens)
+    const load = useCallback(async (opts?: { silent?: boolean }) => {
+        if (!opts?.silent) setLoading(true);
         const result = await getCollectionsContainingProject(projectId);
         if (result.success && result.data) {
             setCollections(result.data.collections);
@@ -308,39 +309,59 @@ function MemberOfIndicator({
     if (totalMemberships === 0 && !loading) return null;
 
     return (
-        <Popover open={open} onOpenChange={val => { if (val) load(); setOpen(val); }}>
-            <PopoverTrigger asChild>
-                <button className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors">
-                    <Layers className="w-3.5 h-3.5" />
-                    {loading ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                        <span>
-                            Member of{' '}
-                            <span className="font-medium text-foreground">{totalMemberships}</span>{' '}
-                            {totalMemberships === 1 ? 'collection' : 'collections'}
-                        </span>
-                    )}
-                    <ChevronDown className={`w-3 h-3 transition-transform ${open ? 'rotate-180' : ''}`} />
-                </button>
-            </PopoverTrigger>
-            <PopoverContent className="w-72 p-0" align="start">
-                <div className="px-3 py-2 border-b">
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Member of</p>
+        <Popover open={open} onOpenChange={val => { if (val) load({ silent: true }); setOpen(val); }}>
+            <div className="relative isolate">
+                {/* Local scrim — darkens only the patch of header image behind the trigger */}
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -inset-x-5 -inset-y-4 -z-10 blur-md"
+                    style={{
+                        background:
+                            'radial-gradient(ellipse at center, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0.15) 50%, rgba(0,0,0,0) 75%)',
+                    }}
+                />
+                {/* Frosted glass card */}
+                <PopoverTrigger asChild>
+                    <button
+                        className="flex h-8 items-center gap-1.5 rounded-md border border-white/15 bg-black/25 px-2.5 text-xs font-medium text-white/90 shadow-sm backdrop-blur-sm backdrop-saturate-150 transition-colors hover:bg-black/40 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 data-[state=open]:bg-black/40"
+                        style={{ textShadow: '0 1px 2px rgba(0,0,0,0.6)' }}
+                    >
+                        <Layers className="w-3.5 h-3.5 text-white/80" />
+                        {loading ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                            <span>
+                                Member of{' '}
+                                <span className="font-semibold text-white">{totalMemberships}</span>{' '}
+                                {totalMemberships === 1 ? 'collection' : 'collections'}
+                            </span>
+                        )}
+                        <ChevronDown className={`w-3 h-3 text-white/80 transition-transform ${open ? 'rotate-180' : ''}`} />
+                    </button>
+                </PopoverTrigger>
+            </div>
+            {/* Dark frosted glass panel — matches the header controls. A theme-colored
+                translucent panel is invisible here because --popover === --background. */}
+            <PopoverContent
+                className="w-72 p-0 overflow-hidden rounded-lg border-white/15 bg-black/60 text-white shadow-2xl ring-1 ring-inset ring-white/10 backdrop-blur-xl backdrop-saturate-150"
+                align="start"
+            >
+                <div className="px-3 py-2 border-b border-white/10">
+                    <p className="text-xs font-semibold text-white/60 uppercase tracking-wide">Member of</p>
                 </div>
                 <ul className="py-1">
                     {parentProject && (
-                        <li className="flex items-center gap-2 px-3 py-2 text-sm">
-                            <FolderOpen className="w-3.5 h-3.5 text-primary shrink-0" />
+                        <li className="flex items-center gap-2 px-3 py-2 text-sm transition-colors hover:bg-white/10">
+                            <FolderOpen className="w-3.5 h-3.5 text-white/80 shrink-0" />
                             <a href={buildHybridUrl('/projects', parentProject.id, parentProject.name)} className="flex-1 truncate hover:underline">
                                 {parentProject.name}
                             </a>
-                            <span className="text-[10px] bg-secondary text-secondary-foreground px-1.5 py-0.5 rounded-full shrink-0">Project</span>
+                            <span className="text-[10px] bg-white/15 text-white/90 px-1.5 py-0.5 rounded-full shrink-0">Project</span>
                             {currentUserId && (
                                 <button
                                     onClick={handleRemoveFromParent}
                                     disabled={removing === 'parent'}
-                                    className="shrink-0 text-muted-foreground hover:text-destructive transition-colors"
+                                    className="shrink-0 text-white/60 hover:text-red-300 transition-colors"
                                     title="Remove from parent project"
                                 >
                                     {removing === 'parent' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Minus className="w-3.5 h-3.5" />}
@@ -349,15 +370,15 @@ function MemberOfIndicator({
                         </li>
                     )}
                     {collections.map(c => (
-                        <li key={c.id} className="flex items-center gap-2 px-3 py-2 text-sm">
-                            <Layers className="w-3.5 h-3.5 text-primary shrink-0" />
+                        <li key={c.id} className="flex items-center gap-2 px-3 py-2 text-sm transition-colors hover:bg-white/10">
+                            <Layers className="w-3.5 h-3.5 text-white/80 shrink-0" />
                             <a href={buildHybridUrl('/collections', c.id, c.name)} className="flex-1 truncate hover:underline">{c.name}</a>
-                            <span className="text-[10px] bg-secondary text-secondary-foreground px-1.5 py-0.5 rounded-full shrink-0">Collection</span>
+                            <span className="text-[10px] bg-white/15 text-white/90 px-1.5 py-0.5 rounded-full shrink-0">Collection</span>
                             {currentUserId && c.ownerId === currentUserId && (
                                 <button
                                     onClick={() => handleRemoveFromCollection(c.id)}
                                     disabled={removing === c.id}
-                                    className="shrink-0 text-muted-foreground hover:text-destructive transition-colors"
+                                    className="shrink-0 text-white/60 hover:text-red-300 transition-colors"
                                     title="Remove from collection"
                                 >
                                     {removing === c.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Minus className="w-3.5 h-3.5" />}
@@ -1345,7 +1366,7 @@ export default function ProjectDetailClientPage({
                         {/* Main action buttons */}
                         <div className="flex items-center gap-2 shrink-0 flex-wrap">
                             {/* Member of indicator */}
-                            <div className="text-white/70">
+                            <div>
                                 <MemberOfIndicator
                                     key={`member-of-${project.id}-${membershipVersion}`}
                                     projectId={project.id}
