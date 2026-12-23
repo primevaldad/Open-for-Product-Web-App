@@ -61,29 +61,36 @@ export function deepSerialize<T>(obj: T, visited = new WeakSet()): T {
         return (obj as any).toDate().toISOString() as T;
     }
 
+    // `visited` tracks only the current ancestor path (see `finally` below), so true
+    // cycles are caught while shared references — e.g. the same actor/project object
+    // reused across many notifications — are serialized in full at every occurrence.
     if (visited.has(obj)) {
         return '[Circular]' as T;
     }
 
     visited.add(obj);
 
-    if (Array.isArray(obj)) {
-        // When mapping arrays, filter out any undefined values that result from serializing functions.
-        return obj.map(item => deepSerialize(item, visited)).filter(item => item !== undefined) as T;
-    }
-
-    // Build a fresh plain object to ensure we always have Object.prototype.
-    // This handles Firestore objects with null prototypes that cause
-    // "Classes or null prototypes are not supported" in Next.js serialization.
-    const serializedObj: { [key: string]: unknown } = {};
-    const keys = Object.keys(obj);
-    for (const key of keys) {
-        if (key === 'embedding') continue;
-        const value = deepSerialize((obj as Record<string, unknown>)[key], visited);
-        // Only include the key in the new object if its value is not undefined.
-        if (value !== undefined) {
-            serializedObj[key] = value;
+    try {
+        if (Array.isArray(obj)) {
+            // When mapping arrays, filter out any undefined values that result from serializing functions.
+            return obj.map(item => deepSerialize(item, visited)).filter(item => item !== undefined) as T;
         }
+
+        // Build a fresh plain object to ensure we always have Object.prototype.
+        // This handles Firestore objects with null prototypes that cause
+        // "Classes or null prototypes are not supported" in Next.js serialization.
+        const serializedObj: { [key: string]: unknown } = {};
+        const keys = Object.keys(obj);
+        for (const key of keys) {
+            if (key === 'embedding') continue;
+            const value = deepSerialize((obj as Record<string, unknown>)[key], visited);
+            // Only include the key in the new object if its value is not undefined.
+            if (value !== undefined) {
+                serializedObj[key] = value;
+            }
+        }
+        return serializedObj as T;
+    } finally {
+        visited.delete(obj);
     }
-    return serializedObj as T;
 }
